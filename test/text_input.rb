@@ -2,8 +2,10 @@
 #
 # Exercises :text_input, the text_input flag, and :key_repeat. Panels: the
 # flag beside SDL's own state with live checks, a field fed by :text_input
-# (hold BACKSPACE to repeat), and an event log. Starts on (set before show);
-# TAB toggles through `set`, the ON/OFF buttons through the setter.
+# shown in both the scalable and the bitmap font, each with a caret on the
+# text's own bounds (hold BACKSPACE to repeat), and an event log. Starts on
+# (set before show); TAB toggles through `set`, the ON/OFF buttons through
+# the setter.
 
 require 'ruby2d'
 
@@ -48,6 +50,15 @@ end
 
 def label(x, y, text, size: 10, color: DIM)
   Text.new(text, x: x, y: y, size: size, color: color)
+end
+
+# Place a caret on a text's own bounds: from its top bound y to its bottom
+# bound y + height, just past the end of the line at x + width. Text and
+# BitmapText report the same bounds, so one placement fits both font kinds.
+def place_caret(caret, text)
+  caret.x = text.x + text.width + 2
+  caret.y = text.y
+  caret.height = text.height
 end
 
 def readout(x, y, name)
@@ -136,18 +147,35 @@ label(X_FIELD + 10, TOP_Y + 8, '[ FIELD ]')
 FIELD_TEXT_W = FIELD_W - 44
 FIELD_TAIL   = 48   # most characters tried when trimming text to the field
 
+# The typed text shows in both font kinds — the scalable font above, the
+# built-in bitmap font below — each with a caret placed on its own bounds
+# (see place_caret). The rows below derive from the measured text heights,
+# since the field font varies by machine.
 field = Text.new('', x: X_FIELD + 18, y: TOP_Y + 38, size: 28, font: TYPED_FONT, color: HEAD)
-caret = Rectangle.new(x: X_FIELD + 18, y: TOP_Y + 43, width: 2, height: 30, color: ACCENT)
-hairline(X_FIELD + 16, TOP_Y + 84, X_FIELD + FIELD_W - 16, TOP_Y + 84, color: LINE_HI)
 
-label(X_FIELD + 18, TOP_Y + 98, 'CHARS')
-chars_text = Text.new('0', x: X_FIELD + 58, y: TOP_Y + 94, size: 14, color: ACCENT)
-label(X_FIELD + 100, TOP_Y + 98, 'BYTES')
-bytes_text = Text.new('0', x: X_FIELD + 140, y: TOP_Y + 94, size: 14, color: ACCENT)
+BITMAP_SCALE = 2
+# The bitmap font is monospace: one cell is 5 glyph pixels plus 1 of spacing,
+# so the characters that fit the field are an exact count
+BITMAP_TAIL  = (FIELD_TEXT_W + BITMAP_SCALE) / (6 * BITMAP_SCALE)
+bitmap_field = BitmapText.new('', x: X_FIELD + 18, y: TOP_Y + 44 + field.height,
+                              scale: BITMAP_SCALE, color: HEAD)
 
-label(X_FIELD + 18, TOP_Y + 126, 'LAST TEXT EVENT')
-last_text   = Text.new('—', x: X_FIELD + 18, y: TOP_Y + 140, size: 22, font: TYPED_FONT, color: ACCENT)
-last_points = Text.new('', x: X_FIELD + 18, y: TOP_Y + 172, size: 11, color: TEXT)
+caret        = Rectangle.new(x: X_FIELD + 18, y: field.y, width: 2, height: 2, color: ACCENT)
+bitmap_caret = Rectangle.new(x: X_FIELD + 18, y: bitmap_field.y, width: 2, height: 2, color: ACCENT)
+
+hairline_y = bitmap_field.y + bitmap_field.height + 6
+hairline(X_FIELD + 16, hairline_y, X_FIELD + FIELD_W - 16, hairline_y, color: LINE_HI)
+
+row_y = hairline_y + 8
+label(X_FIELD + 18, row_y + 4, 'CHARS')
+chars_text = Text.new('0', x: X_FIELD + 58, y: row_y, size: 14, color: ACCENT)
+label(X_FIELD + 100, row_y + 4, 'BYTES')
+bytes_text = Text.new('0', x: X_FIELD + 140, y: row_y, size: 14, color: ACCENT)
+
+event_y = row_y + 30
+label(X_FIELD + 18, event_y, 'LAST TEXT EVENT')
+last_text   = Text.new('—', x: X_FIELD + 18, y: event_y + 14, size: 22, font: TYPED_FONT, color: ACCENT)
+last_points = Text.new('', x: X_FIELD + 18, y: event_y + 46, size: 11, color: TEXT)
 
 label(X_FIELD + 18, TOP_Y + PANEL_H - 22,
       'BACKSPACE deletes (hold to repeat) · RETURN clears · try Option+E then E, and an input method')
@@ -186,10 +214,14 @@ refresh_field = lambda do
     shown = shown[1..]
     field.content = "…#{shown}"
   end
-  caret.x = field.x + field.width + 2
+  # The bitmap echo is monospace, so its tail is an exact character count
+  bitmap_field.content = typed.length > BITMAP_TAIL ? typed[typed.length - BITMAP_TAIL, BITMAP_TAIL] : typed
+  place_caret(caret, field)
+  place_caret(bitmap_caret, bitmap_field)
   chars_text.content = typed.length.to_s
   bytes_text.content = typed.bytesize.to_s
 end
+refresh_field.call  # place the carets before the first keystroke
 
 # Consecutive repeats of one key share a log line with a running count, so a
 # held Backspace or arrow doesn't scroll everything else away. A held letter
@@ -307,10 +339,13 @@ update do
     paint_row(sdl_row, sdl)
     paint_check(check_match, flag == sdl, flag == sdl ? 'flag and SDL agree' : 'flag and SDL disagree')
     field.color = flag ? HEAD : DIM
+    bitmap_field.color = flag ? HEAD : DIM
   end
 
-  # The caret only blinks while the field takes text
-  caret.visible = flag && (Window.frames / 30).even?
+  # The carets only blink while the field takes text
+  blink = flag && (Window.frames / 30).even?
+  caret.visible = blink
+  bitmap_caret.visible = blink
 end
 
 show

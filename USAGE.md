@@ -1932,6 +1932,25 @@ on key_down: :backspace, key_repeat: :backspace do
 end
 ```
 
+A caret is a thin rectangle placed on the text's own bounds: `y` is the top of the line, `y + height` the bottom, and `x + width` the end of the line. The height is the full line height even while the text is empty, so the caret keeps its size as characters come and go. [`BitmapText`](#bitmap-text) reports the same bounds, so a field drawn in either font places its caret the same way:
+
+```ruby
+set text_input: true
+
+field = Text.new('', x: 20, y: 20)
+caret = Rectangle.new(x: field.x + 2, y: field.y, width: 2, height: field.height, color: 'lime')
+
+on :text_input do |event|
+  field.content += event.text
+  caret.x = field.x + field.width + 2
+end
+
+on key_down: :backspace, key_repeat: :backspace do
+  field.content = field.content.chop
+  caret.x = field.x + field.width + 2
+end
+```
+
 | Event | Fires | Event Object |
 |---|---|---|
 | `:text_input` | When typing produces text | `TextEvent` (text) |

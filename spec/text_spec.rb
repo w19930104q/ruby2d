@@ -465,6 +465,12 @@ RSpec.describe Ruby2D::Text do
     end
   end
 
+  # The same box semantics BitmapText reports, so layout derived from the
+  # bounds (a caret, an underline) comes out the same for either font kind
+  describe 'typographic bounds' do
+    include_examples 'typographic bounds', Text, size: 20
+  end
+
   describe '#contains?' do
     it 'returns true if point is inside the text' do
       txt = Text.new('hello')
