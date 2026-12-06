@@ -1667,6 +1667,7 @@ audio.pause
 audio.resume
 audio.stop         # stop immediately
 audio.stop(500)    # fade out over 500 ms
+audio.reset        # stop and return to the first sample
 audio.length       # duration in seconds
 audio.volume       # current volume (0.0–1.0)
 audio.volume = 0.8

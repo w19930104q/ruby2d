@@ -55,6 +55,28 @@ RSpec.describe Ruby2D::Audio do
     end
   end
 
+  describe "#reset" do
+    it "returns true and keeps the instance volume across the reset" do
+      aud = described_class.new("#{Ruby2D.test_audio}/sound.wav")
+      aud.volume = 0.25
+
+      expect(aud.reset).to be true
+      expect(aud.volume).to eq(0.25)
+    end
+
+    it "can be called between stop and restart without changing the loop setting" do
+      aud = described_class.new("#{Ruby2D.test_audio}/sound.wav", loop: true)
+
+      aud.play
+      aud.stop
+      aud.reset
+
+      expect(aud.looping?).to be true
+      expect(aud.play).to be true
+      aud.stop
+    end
+  end
+
   describe "#volume" do
     # The mixer volume is process-wide; save and restore it so these tests don't
     # leave it at 0 for later examples (order-dependent failures otherwise).

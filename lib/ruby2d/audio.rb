@@ -33,6 +33,11 @@ module Ruby2D
       Ext.audio_stop(@ext_audio, ms_fade)
     end
 
+    # Reset the source to its first sample and discard buffered playback.
+    def reset
+      Ext.audio_reset(@ext_audio)
+    end
+
     # Whether the audio loops on play
     def looping?
       @loop

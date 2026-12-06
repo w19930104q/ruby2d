@@ -51,6 +51,47 @@ static inline float clamp01(float v) {
   return v;
 }
 
+/*
+ * Create a fresh track for the Audio object's shared MIX_Audio source.
+ *
+ * SDL_mixer keeps converted data in the track's output stream. Stopping a
+ * track clears its decoder input stream but not that output queue, so restarting
+ * the same track can let a few frames from the previous position reach the
+ * first mix block. A fresh track has empty streams while still using the same
+ * loaded source, which makes stop/reset/restart traces begin at sample zero.
+ */
+static MIX_Track *R2D_Audio_CreateTrack(R2D_Audio *aud) {
+  MIX_Track *track = MIX_CreateTrack(r2d_mixer);
+  if (!track) {
+    R2D_Error("MIX_CreateTrack", "%s", SDL_GetError());
+    return NULL;
+  }
+
+  if (!MIX_SetTrackAudio(track, aud->mix_audio)) {
+    R2D_Error("MIX_SetTrackAudio", "%s", SDL_GetError());
+    MIX_DestroyTrack(track);
+    return NULL;
+  }
+
+  return track;
+}
+
+/* Replace the backing track while preserving the Ruby Audio object's gain. */
+static void R2D_Audio_ResetTrack(R2D_Audio *aud) {
+  MIX_Track *old_track = aud->mix_track;
+  float gain = old_track ? MIX_GetTrackGain(old_track) : 1.0f;
+  MIX_Track *fresh_track = R2D_Audio_CreateTrack(aud);
+
+  if (!fresh_track) return;  // Keep the existing track if allocation fails.
+
+  if (!MIX_SetTrackGain(fresh_track, gain)) {
+    R2D_Error("MIX_SetTrackGain", "%s", SDL_GetError());
+  }
+
+  aud->mix_track = fresh_track;
+  if (old_track) MIX_DestroyTrack(old_track);
+}
+
 
 /*
  * Ruby2D::Ext.audio_load(path) → opaque handle (or raises on failure)
@@ -82,16 +123,14 @@ R_VAL ruby2d_ext_audio_load(RUBY2D_METHOD_ARGS_VARIADIC) {
     return R_NIL;
   }
 
-  MIX_Track *mix_track = MIX_CreateTrack(r2d_mixer);
-  if (!mix_track) {
+  aud->mix_audio = mix_audio;
+  aud->mix_track = R2D_Audio_CreateTrack(aud);
+  if (!aud->mix_track) {
     MIX_DestroyAudio(mix_audio);
     xfree(aud);
-    r_error("Failed to load audio `%s`: %s", path, SDL_GetError());
+    r_error("Failed to create audio track for `%s`: %s", path, SDL_GetError());
     return R_NIL;
   }
-
-  aud->mix_audio = mix_audio;
-  aud->mix_track = mix_track;
 
   return r_wrap_struct(R2D_Audio, aud);
 }
@@ -106,10 +145,9 @@ R_VAL ruby2d_ext_audio_play(RUBY2D_METHOD_ARGS_VARIADIC) {
 
   R2D_Audio *aud = r_unwrap_struct(argv[0], R2D_Audio);
 
-  // Assign input to this track before playing (required in SDL3_mixer)
-  if (!MIX_SetTrackAudio(aud->mix_track, aud->mix_audio)) {
-    R2D_Error("MIX_SetTrackAudio", "%s", SDL_GetError());
-  }
+  // Start from a clean track pipeline. The shared MIX_Audio stays the same
+  // source; replacing the track discards any buffered tail from an earlier run.
+  R2D_Audio_ResetTrack(aud);
 
   // The loop count must be passed as a play option: MIX_PlayTrack's second arg
   // is an SDL_PropertiesID, not a loop count, and MIX_SetTrackLoops has no
@@ -118,12 +156,29 @@ R_VAL ruby2d_ext_audio_play(RUBY2D_METHOD_ARGS_VARIADIC) {
   SDL_PropertiesID props = SDL_CreateProperties();
   if (props) {
     SDL_SetNumberProperty(props, MIX_PROP_PLAY_LOOPS_NUMBER, r_test(argv[1]) ? -1 : 0);
+    // Make the common start explicit for restart and loop traces. A value <= 0
+    // means the beginning of the source; the loop point defaults to the same.
+    SDL_SetNumberProperty(props, MIX_PROP_PLAY_START_FRAME_NUMBER, 0);
+    SDL_SetNumberProperty(props, MIX_PROP_PLAY_LOOP_START_FRAME_NUMBER, 0);
   }
   if (!MIX_PlayTrack(aud->mix_track, props)) {
     R2D_Error("MIX_PlayTrack", "%s", SDL_GetError());
   }
   SDL_DestroyProperties(props);
 
+  return R_TRUE;
+}
+
+
+/*
+ * Ruby2D::Ext.audio_reset(handle)
+ */
+R_VAL ruby2d_ext_audio_reset(RUBY2D_METHOD_ARGS_VARIADIC) {
+  RUBY2D_EXTRACT_VARIADIC;
+  if (argc != 1) r_raise("Ruby2D::Ext.audio_reset expects 1 arg, got %d", (int)argc);
+
+  R2D_Audio *aud = r_unwrap_struct(argv[0], R2D_Audio);
+  R2D_Audio_ResetTrack(aud);
   return R_TRUE;
 }
 
@@ -294,6 +349,7 @@ R_VAL ruby2d_ext_audio_set_mixer_volume(RUBY2D_METHOD_ARGS_VARIADIC) {
 void R2D_Audio_Init() {
   r_define_class_method(ruby2d_ext_module, "audio_load",             ruby2d_ext_audio_load,             r_args_variadic);
   r_define_class_method(ruby2d_ext_module, "audio_play",             ruby2d_ext_audio_play,             r_args_variadic);
+  r_define_class_method(ruby2d_ext_module, "audio_reset",              ruby2d_ext_audio_reset,            r_args_variadic);
   r_define_class_method(ruby2d_ext_module, "audio_pause",            ruby2d_ext_audio_pause,            r_args_variadic);
   r_define_class_method(ruby2d_ext_module, "audio_resume",           ruby2d_ext_audio_resume,           r_args_variadic);
   r_define_class_method(ruby2d_ext_module, "audio_stop",             ruby2d_ext_audio_stop,             r_args_variadic);
